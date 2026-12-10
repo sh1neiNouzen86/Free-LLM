@@ -295,7 +295,9 @@ impl App {
         self.status = None;
         cx.update_entity(&self.chat_input, |input, _| input.clear_no_notify());
 
-        let history: Vec<ChatMessage> = self.messages.clone();
+        // Exclude the empty assistant placeholder we just pushed: some
+        // providers reject assistant messages with empty content.
+        let history: Vec<ChatMessage> = self.messages[..self.messages.len() - 1].to_vec();
         let api_key = self.resolve_key(&provider_slug);
         let provider = self.catalog.provider(&provider_slug).cloned();
         let engine = Engine::new();

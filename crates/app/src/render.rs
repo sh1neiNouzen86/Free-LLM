@@ -94,6 +94,7 @@ impl App {
         div()
             .px(px(12.))
             .pb(px(8.))
+            .child(self.nav_item("Chat", Page::Chat, cx))
             .child(self.nav_item("Models", Page::Models, cx))
             .child(self.nav_item("Provider", Page::ProviderConfig, cx))
             .child(self.nav_item("Settings", Page::Settings, cx))
@@ -190,7 +191,7 @@ impl App {
             .flex()
             .flex_col()
             .min_w(px(0.))
-            .child(self.render_models_header())
+            .child(self.render_models_header(cx))
             .child(
                 div()
                     .id("model-list")
@@ -207,16 +208,55 @@ impl App {
             )
     }
 
-    fn render_models_header(&self) -> impl IntoElement {
+    fn render_models_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .px(px(20.))
             .pt(px(16.))
             .pb(px(10.))
             .border_b_1()
             .border_color(theme::BORDER)
-            .text_size(px(16.))
-            .font_weight(gpui::FontWeight::SEMIBOLD)
-            .child("Model catalog")
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(
+                div()
+                    .text_size(px(16.))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(theme::TEXT)
+                    .child("Model catalog"),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(div().w(px(280.)).child(self.search.clone()))
+                    .child(
+                        div()
+                            .id("free-only-toggle")
+                            .px(px(10.))
+                            .py(px(5.))
+                            .rounded(px(6.))
+                            .text_size(px(12.))
+                            .text_color(if self.truly_free_only {
+                                theme::SUCCESS
+                            } else {
+                                theme::TEXT_MUTED
+                            })
+                            .bg(theme::BG_HOVER)
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.truly_free_only = !this.truly_free_only;
+                                cx.notify();
+                            }))
+                            .child(if self.truly_free_only {
+                                "Free only: on"
+                            } else {
+                                "Free only: off"
+                            }),
+                    ),
+            )
     }
 
     fn render_model_row(
@@ -296,6 +336,15 @@ impl App {
                     .flex()
                     .flex_col()
                     .gap(px(10.))
+                    .when(self.messages.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .text_size(px(13.))
+                                .text_color(theme::TEXT_MUTED)
+                                .pt(px(24.))
+                                .child("Pick a provider and model, then type a message below."),
+                        )
+                    })
                     .children(self.messages.iter().map(|m| self.render_message(m))),
             )
             .child(self.render_chat_composer(cx))
