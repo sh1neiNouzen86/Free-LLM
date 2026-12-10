@@ -1,0 +1,21 @@
+[package]
+name = "free-llm-catalog"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Provider and model catalog for Free-LLM: types, embedded snapshot, live refresh, filtering"
+
+[dependencies]
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+url = { workspace = true }
+
+[dependencies.reqwest]
+workspace = true
+optional = true
+
+[features]
+default = []
+live = ["dep:reqwest"]
