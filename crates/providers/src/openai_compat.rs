@@ -61,12 +61,67 @@ impl OpenAiCompatAdapter {
             .post(format!("{}/chat/completions", self.base_url))
             .header("accept", "text/event-stream")
             .json(&body);
+        // Only attach an Authorization header when there is a real key. An empty
+        // bearer token is rejected by gateways that allow anonymous access.
         if let Some(key) = &self.api_key {
-            builder = builder.bearer_auth(key);
+            if !key.trim().is_empty() {
+                builder = builder.bearer_auth(key);
+            }
         }
 
         let resp = builder.send().await.map_err(|e| network_error(&self.provider, e))?;
         let status = resp.status();
+
+        // Some gateways (e.g. Pollinations) allow anonymous non-streaming access
+        // but require a key for streaming. When the anonymous streaming request
+        // is rejected with an auth/entitlement error, retry once without a key
+        // requirement in non-streaming mode and emit the full text as one delta.
+        // This uses the provider's own offered anonymous tier; nothing is bypassed.
+        let needs_nonstream_fallback = status == reqwest::StatusCode::UNAUTHORIZED
+            || status == reqwest::StatusCode::FORBIDDEN
+            || status == reqwest::StatusCode::PAYMENT_REQUIRED;
+        let no_real_key = match self.api_key.as_deref() {
+            Some(k) => k.trim().is_empty(),
+            None => true,
+        };
+        if needs_nonstream_fallback && no_real_key {
+            let mut nonstream_body = body.clone();
+            nonstream_body["stream"] = json!(false);
+            let mut builder = self
+                .http
+                .post(format!("{}/chat/completions", self.base_url))
+                .json(&nonstream_body);
+            if let Some(key) = &self.api_key {
+                if !key.trim().is_empty() {
+                    builder = builder.bearer_auth(key);
+                }
+            }
+            let retry = builder.send().await.map_err(|e| network_error(&self.provider, e))?;
+            let retry_status = retry.status();
+            let bytes = retry.bytes().await.unwrap_or_default();
+            if retry_status.is_success() && bytes.len() <= MAX_RESPONSE_BYTES {
+                let value: serde_json::Value = serde_json::from_slice(&bytes)?;
+                let text = value["choices"][0]["message"]["content"].as_str().unwrap_or_default();
+                if !text.is_empty() {
+                    let _ = tx.send(ChatEvent::Delta(text.to_string()));
+                    let usage = value.get("usage").map(|u| Usage {
+                        input_tokens: u["prompt_tokens"].as_u64(),
+                        output_tokens: u["completion_tokens"].as_u64(),
+                    });
+                    let _ = tx.send(ChatEvent::Done(usage));
+                    return Ok(());
+                }
+            }
+            // Fallback failed: report the original auth error.
+            let _ = tx.send(ChatEvent::Done(None));
+            return Err(anyhow::Error::from(ProviderError::from_status(
+                &self.provider,
+                status,
+                &String::from_utf8_lossy(&bytes),
+                None,
+            )));
+        }
+
         if !status.is_success() {
             let retry_after = resp
                 .headers()
@@ -143,7 +198,9 @@ impl OpenAiCompatAdapter {
     pub async fn list_models(&self) -> Result<Vec<String>> {
         let mut builder = self.http.get(format!("{}/models", self.base_url));
         if let Some(key) = &self.api_key {
-            builder = builder.bearer_auth(key);
+            if !key.trim().is_empty() {
+                builder = builder.bearer_auth(key);
+            }
         }
         let resp = builder.send().await.map_err(|e| network_error(&self.provider, e))?;
         let status = resp.status();

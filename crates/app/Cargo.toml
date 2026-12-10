@@ -25,6 +25,8 @@ free-llm-catalog = { path = "../catalog" }
 free-llm-storage = { path = "../storage" }
 free-llm-providers = { path = "../providers" }
 free-llm-inference = { path = "../inference" }
+free-llm-core = { path = "../core" }
+free-llm-ipc = { path = "../ipc" }
 
 gpui = { workspace = true }
 gpui_platform = { workspace = true }

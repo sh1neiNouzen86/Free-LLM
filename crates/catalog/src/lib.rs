@@ -66,7 +66,13 @@ impl CatalogIndex {
             .into_iter()
             .filter(|e| match filter {
                 SearchFilter::All => true,
-                SearchFilter::TrulyFreeOnly => e.free_tier == FreeTier::TrulyFree,
+                // Free-tier honesty: a credit-card gate is a payment
+                // requirement, so such providers are never presented as
+                // "truly free" even if the catalog lists a free tier.
+                SearchFilter::TrulyFreeOnly => {
+                    e.free_tier == FreeTier::TrulyFree
+                        && e.signup != SignupRequirement::CreditCard
+                }
             })
             .filter(|e| {
                 q.is_empty()

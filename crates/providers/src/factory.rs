@@ -48,27 +48,34 @@ pub fn build(
     base_url_override: Option<&str>,
     api_key: Option<&str>,
 ) -> Result<Adapter> {
-    let base = provider
-        .effective_base_url(base_url_override)
-        .ok_or_else(|| anyhow::anyhow!("provider {} has no endpoint", provider.slug))?;
-
+    // Decide the kind first: web-chat-only providers must report the friendly
+    // "no API access" message even when they also lack an endpoint.
     match adapter_kind(provider) {
-        AdapterKind::OpenAiCompat => Ok(Adapter::OpenAi(OpenAiCompatAdapter::new(
-            &provider.slug,
-            base,
-            api_key.map(|s| s.to_string()),
-        )?)),
-        AdapterKind::Anthropic => {
-            let key = api_key.ok_or_else(|| {
-                anyhow::anyhow!("provider {} requires an API key", provider.slug)
-            })?;
-            Ok(Adapter::Anthropic(AnthropicAdapter::new(&provider.slug, base, key)?))
-        }
-        AdapterKind::Ollama => Ok(Adapter::Ollama(OllamaAdapter::new(&provider.slug, base)?)),
         AdapterKind::WebChatOnly => Err(anyhow::anyhow!(
             "{} has no API access; open its website to chat in the browser",
             provider.name
         )),
+        kind => {
+            let base = provider
+                .effective_base_url(base_url_override)
+                .ok_or_else(|| anyhow::anyhow!("provider {} has no endpoint", provider.slug))?;
+            match kind {
+                AdapterKind::OpenAiCompat => Ok(Adapter::OpenAi(OpenAiCompatAdapter::new(
+                    &provider.slug,
+                    base,
+                    api_key.map(|s| s.to_string()),
+                )?)),
+                AdapterKind::Anthropic => {
+                    let key = api_key.ok_or_else(|| {
+                        anyhow::anyhow!("provider {} requires an API key", provider.slug)
+                    })?;
+                    Ok(Adapter::Anthropic(AnthropicAdapter::new(&provider.slug, base, key)?))
+                }
+                AdapterKind::Ollama => Ok(Adapter::Ollama(OllamaAdapter::new(&provider.slug, base)?)),
+                // Handled above.
+                AdapterKind::WebChatOnly => unreachable!("webchat handled before endpoint check"),
+            }
+        }
     }
 }
 

@@ -24,6 +24,14 @@ pub struct ChatStream {
     pub cancel: Arc<dyn Fn() + Send + Sync>,
 }
 
+impl Drop for ChatStream {
+    fn drop(&mut self) {
+        // Dropping the stream cancels the upstream request, so a client that
+        // disconnects never leaves a provider call running.
+        (self.cancel)();
+    }
+}
+
 /// Final result of a streamed chat.
 #[derive(Debug, Clone)]
 pub struct StreamOutcome {
@@ -95,7 +103,12 @@ async fn run_with_timeout(
     // Attempt 1: primary.
     let attempt = run_once(primary, &primary_name, &req, tx.clone(), cancelled, REQUEST_TIMEOUT).await;
     match attempt {
-        Ok(outcome) => Ok(outcome),
+        Ok(outcome) => {
+            // Terminal Done is forwarded only on overall success, so a failed
+            // primary's Done never cuts a fallback stream short.
+            let _ = tx.send(ChatEvent::Done(outcome.usage.clone()));
+            Ok(outcome)
+        }
         Err(e) => {
             log::info!("primary provider {primary_name} failed: {} ({})", e.headline(), redact(&e.to_string()));
             // Fallback only for retryable failures and only when not cancelled.
@@ -106,9 +119,10 @@ async fn run_with_timeout(
             match (can_fallback, fallback) {
                 (true, Some((fb, fb_name))) => {
                     log::info!("falling back to {fb_name}");
-                    let mut outcome = run_once(fb, &fb_name, &req, tx, cancelled, REQUEST_TIMEOUT).await?;
+                    let mut outcome = run_once(fb, &fb_name, &req, tx.clone(), cancelled, REQUEST_TIMEOUT).await?;
                     outcome.used_fallback = true;
                     outcome.fallback_reason = Some(format!("primary {primary_name}: {}", e.headline()));
+                    let _ = tx.send(ChatEvent::Done(outcome.usage.clone()));
                     Ok(outcome)
                 }
                 _ => Err(e),

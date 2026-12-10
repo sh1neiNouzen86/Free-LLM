@@ -1,7 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/app", "crates/catalog", "crates/providers", "crates/inference", "crates/storage"]
-# crates/core, crates/ipc, crates/cli are planned; added back when implemented.
+members = ["crates/app", "crates/catalog", "crates/providers", "crates/inference", "crates/storage", "crates/core", "crates/ipc", "crates/cli"]
 
 [workspace.package]
 edition = "2021"

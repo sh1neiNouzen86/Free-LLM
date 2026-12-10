@@ -1,4 +1,14 @@
 <h1 align="center">Free-LLM — Every Free LLM API in One Place</h1>
+
+> **Native desktop app (Rust + GPUI).** This repo now ships a first-class
+> native application: no browser or webview required. It discovers free LLM
+> providers and models, manages credentials in the OS keyring, and runs real
+> streaming inference locally.
+>
+> - Build & run: `cargo build --workspace && ./target/release/free-llm` (see [docs/getting-started.md](docs/getting-started.md))
+> - Headless + CLI + Pi agent extension: [docs/ipc-protocol.md](docs/ipc-protocol.md)
+> - Full documentation: [docs/](docs/README.md) · verification status: [docs/REPORT.md](docs/REPORT.md)
+
 <!--STATS:START-->
   <p align="center"><strong>470+ free LLM models from 79 free API providers</strong> — find, compare &amp; configure free models in seconds, plus 9 local/self-hosted tools for unlimited private use.</p>
 <!--STATS:END-->

@@ -1582,7 +1582,9 @@ dependencies = [
  "chrono",
  "env_logger",
  "free-llm-catalog",
+ "free-llm-core",
  "free-llm-inference",
+ "free-llm-ipc",
  "free-llm-providers",
  "free-llm-storage",
  "futures",
@@ -1608,6 +1610,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "free-llm-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "env_logger",
+ "free-llm-core",
+ "free-llm-ipc",
+ "libc",
+ "log",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "free-llm-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "free-llm-catalog",
+ "free-llm-inference",
+ "free-llm-providers",
+ "free-llm-storage",
+ "log",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "free-llm-inference"
 version = "0.1.0"
 dependencies = [
@@ -1622,6 +1654,23 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "free-llm-ipc"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "free-llm-catalog",
+ "free-llm-core",
+ "free-llm-providers",
+ "free-llm-storage",
+ "log",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "uuid",
 ]
 
 [[package]]

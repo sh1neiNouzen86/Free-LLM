@@ -64,7 +64,10 @@ fn suspicious_at(s: &str) -> (Option<usize>, usize) {
             i = j;
             continue;
         }
-        i += 1;
+        // Advance by one full character so multi-byte UTF-8 (e.g. '…') never
+        // leaves `i` mid-character for the slicing above.
+        let ch = s[i..].chars().next().expect("i within string");
+        i += ch.len_utf8();
     }
     match best {
         Some((i, l)) => (Some(i), l),
@@ -87,6 +90,8 @@ pub fn redact_url(url: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn redacts_sk_keys() {
         let s = "error with key sk-abcdef1234567890 in request";

@@ -95,15 +95,29 @@ pub enum SignupRequirement {
 }
 
 /// How the provider is accessed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub enum ProviderKind {
     Api,
     Proxy,
     Local,
     #[default]
-    #[serde(other)]
     Unknown,
+}
+
+/// Lenient parsing: the embedded snapshot (and upstream catalogs) write
+/// "API"/"api", so match case-insensitively; anything unrecognized degrades
+/// to Unknown rather than failing the whole catalog load.
+impl<'de> serde::Deserialize<'de> for ProviderKind {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+        Ok(match s.to_ascii_lowercase().as_str() {
+            "api" => ProviderKind::Api,
+            "proxy" => ProviderKind::Proxy,
+            "local" => ProviderKind::Local,
+            _ => ProviderKind::Unknown,
+        })
+    }
 }
 
 /// One model offered by a provider.
@@ -299,5 +313,103 @@ mod tests {
             {"slug":"a","name":"A","models":[]},
             {"slug":"a","name":"A2","models":[]}]}"#;
         assert!(Catalog::from_json(json.as_bytes().to_vec()).is_err());
+    }
+
+    /// Build a single-provider catalog from loose JSON for focused assertions.
+    fn one_provider(json: &str) -> Provider {
+        // Tests focus on a single field; fill in the other required ones.
+        let mut obj = serde_json::from_str::<serde_json::Value>(json)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .clone();
+        obj.entry("name")
+            .or_insert(serde_json::Value::String("Test provider".into()));
+        let doc = serde_json::json!({ "providers": [obj] });
+        let c: Catalog = serde_json::from_value(doc).unwrap();
+        assert_eq!(c.providers.len(), 1);
+        c.providers.into_iter().next().unwrap()
+    }
+
+    #[test]
+    fn free_tier_usability_matrix() {
+        // Genuinely free and promotional credits are usable right now...
+        assert!(FreeTier::TrulyFree.is_usable_free());
+        assert!(FreeTier::TrialCredits.is_usable_free());
+        // ...but expired and unknown must never be presented as free access.
+        assert!(!FreeTier::Expired.is_usable_free());
+        assert!(!FreeTier::Unknown.is_usable_free());
+        assert_eq!(FreeTier::default(), FreeTier::Unknown);
+    }
+
+    #[test]
+    fn free_tier_labels_distinguish_promotional_from_permanent() {
+        // Honesty guarantee: "trial credits" must never read as "free".
+        assert_eq!(FreeTier::TrulyFree.label(), "free");
+        assert_eq!(FreeTier::TrialCredits.label(), "trial credits");
+        assert_eq!(FreeTier::Expired.label(), "expired");
+        assert_ne!(FreeTier::TrialCredits.label(), FreeTier::TrulyFree.label());
+    }
+
+    #[test]
+    fn lenient_free_tier_parsing_never_upgrades() {
+        // "trial" maps to TrialCredits; anything unrecognized degrades to Unknown.
+        assert_eq!(one_provider(r#"{"slug":"x","free_tier":"trial"}"#).free_tier(), FreeTier::TrialCredits);
+        assert_eq!(one_provider(r#"{"slug":"x","free_tier":"trial_credits"}"#).free_tier(), FreeTier::TrialCredits);
+        assert_eq!(one_provider(r#"{"slug":"x","free_tier":"forever_free"}"#).free_tier(), FreeTier::Unknown);
+        assert_eq!(one_provider(r#"{"slug":"x","free_tier":""}"#).free_tier(), FreeTier::Unknown);
+        // Missing field defaults to Unknown, not TrulyFree.
+        assert_eq!(one_provider(r#"{"slug":"x"}"#).free_tier(), FreeTier::Unknown);
+    }
+
+    #[test]
+    fn anonymous_usable_matrix() {
+        // No signup + usable tier + (key or openai-compatible) => usable.
+        assert!(one_provider(r#"{"slug":"p","free_tier":"truly_free","signup_requirement":"no","openai_compatible":true}"#).anonymous_usable());
+        assert!(one_provider(r#"{"slug":"p","free_tier":"trial_credits","signup_requirement":"no","anonymous_key":"anon"}"#).anonymous_usable());
+        // Expired or unknown tier => never usable anonymously.
+        assert!(!one_provider(r#"{"slug":"p","free_tier":"expired","signup_requirement":"no","openai_compatible":true}"#).anonymous_usable());
+        // Unrecognized tier degrades to Unknown => not usable.
+        assert!(!one_provider(r#"{"slug":"p","free_tier":"forever_free","signup_requirement":"no","anonymous_key":"anon","openai_compatible":true}"#).anonymous_usable());
+        // Requires signup => not anonymous.
+        assert!(!one_provider(r#"{"slug":"p","free_tier":"truly_free","signup_requirement":"registration","anonymous_key":"anon","openai_compatible":true}"#).anonymous_usable());
+        assert!(!one_provider(r#"{"slug":"p","free_tier":"truly_free","signup_requirement":"api_key","openai_compatible":true}"#).anonymous_usable());
+        // No key and not openai-compatible => nothing to authenticate with.
+        assert!(!one_provider(r#"{"slug":"p","free_tier":"truly_free","signup_requirement":"no","openai_compatible":false}"#).anonymous_usable());
+    }
+
+    #[test]
+    fn search_truly_free_only_excludes_trial_and_expired() {
+        let idx = crate::CatalogIndex::new(crate::embedded_catalog().unwrap());
+        let all = idx.search("", crate::SearchFilter::All);
+        let free_only = idx.search("", crate::SearchFilter::TrulyFreeOnly);
+        assert!(free_only.len() < all.len(), "TrulyFreeOnly should be a strict subset");
+        assert!(free_only.iter().all(|e| e.free_tier == FreeTier::TrulyFree));
+        assert!(all.iter().any(|e| e.free_tier == FreeTier::TrulyFree), "embedded catalog should have some TrulyFree");
+    }
+
+    #[test]
+    fn search_matches_provider_and_model_names() {
+        let idx = crate::CatalogIndex::new(crate::embedded_catalog().unwrap());
+        // A known provider token should return entries.
+        let hits = idx.search("llama", crate::SearchFilter::All);
+        assert!(!hits.is_empty(), "searching 'llama' should match something");
+        // An empty query returns everything.
+        assert_eq!(idx.search("", crate::SearchFilter::All).len(), idx.entries().len());
+        // A nonsense query returns nothing.
+        assert!(idx.search("zzq-not-a-model-xyz", crate::SearchFilter::All).is_empty());
+    }
+
+    #[test]
+    fn effective_base_url_prefers_override_then_openai_then_base() {
+        let p = one_provider(
+            r#"{"slug":"p","base_url":"https://base.example","openai_base_url":"https://oai.example"}"#,
+        );
+        assert_eq!(p.effective_base_url(None), Some("https://oai.example"));
+        assert_eq!(p.effective_base_url(Some("https://override.example")), Some("https://override.example"));
+        let no_oai = one_provider(r#"{"slug":"p","base_url":"https://base.example"}"#);
+        assert_eq!(no_oai.effective_base_url(None), Some("https://base.example"));
+        let none = one_provider(r#"{"slug":"p"}"#);
+        assert_eq!(none.effective_base_url(None), None);
     }
 }

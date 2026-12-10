@@ -18,6 +18,8 @@ use text_input::{Backspace, Copy, Cut, Delete, End, Home, Left, Paste, Right, Se
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn,free_llm=info")).init();
 
+    spawn_ipc_server();
+
     application().run(|cx: &mut gpui::App| {
         // Global keybindings for the text-input component and app actions.
         cx.bind_keys([
@@ -57,5 +59,33 @@ fn main() {
         .detach();
 
         cx.activate(true);
+    });
+}
+
+/// Run the local IPC server on a background thread so the CLI (and other
+/// integrations) can reach a running instance. Business logic lives in
+/// `free_llm_core::Core`; settings and keys are shared through disk and the
+/// OS credential store. Failure here is non-fatal: the GUI keeps working.
+fn spawn_ipc_server() {
+    std::thread::spawn(|| {
+        let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+            Ok(rt) => rt,
+            Err(e) => {
+                log::warn!("IPC server disabled (no runtime): {e}");
+                return;
+            }
+        };
+        let core = match free_llm_core::Core::new() {
+            Ok(core) => std::sync::Arc::new(core),
+            Err(e) => {
+                log::warn!("IPC server disabled (core init failed): {e:#}");
+                return;
+            }
+        };
+        rt.block_on(async {
+            if let Err(e) = free_llm_ipc::server::serve(core).await {
+                log::warn!("IPC server stopped: {e:#}");
+            }
+        });
     });
 }

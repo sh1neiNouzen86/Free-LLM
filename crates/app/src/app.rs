@@ -383,7 +383,7 @@ async fn run_stream(
         max_tokens,
     };
 
-    let stream = match engine.chat(adapter, provider_slug.clone(), None, req).await {
+    let mut stream = match engine.chat(adapter, provider_slug.clone(), None, req).await {
         Ok(s) => s,
         Err(e) => {
             let msg = redact(&e.to_string());
@@ -395,7 +395,7 @@ async fn run_stream(
         }
     };
 
-    let mut events = stream.events;
+    let events = &mut stream.events;
     let mut acc = String::new();
     while let Some(ev) = events.recv().await {
         use free_llm_providers::ChatEvent;
@@ -416,9 +416,10 @@ async fn run_stream(
         }
     }
 
-    match stream.completion.await {
+    match (&mut stream.completion).await {
         Ok(Ok(_)) => {
             let _ = cx.update_entity(&entity, |app, _cx| {
+                drop_empty_placeholder(&mut app.messages);
                 app.streaming = false;
                 app.status = None;
             });
@@ -426,14 +427,28 @@ async fn run_stream(
         Ok(Err(e)) => {
             let msg = redact(&e.to_string());
             let _ = cx.update_entity(&entity, |app, _cx| {
+                drop_empty_placeholder(&mut app.messages);
                 app.streaming = false;
                 app.status = Some(format!("{provider_slug}: {msg}"));
             });
         }
         Err(_) => {
             let _ = cx.update_entity(&entity, |app, _cx| {
+                drop_empty_placeholder(&mut app.messages);
                 app.streaming = false;
             });
+        }
+    }
+}
+
+/// Remove a trailing assistant message that received no content at all
+/// (failed stream or empty completion) so it cannot pollute later history.
+fn drop_empty_placeholder(messages: &mut Vec<ChatMessage>) {
+    if let Some(last) = messages.last_mut() {
+        if let ChatMessage::Assistant { content } = last {
+            if content.is_empty() {
+                messages.pop();
+            }
         }
     }
 }
