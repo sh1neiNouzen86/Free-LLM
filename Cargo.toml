@@ -1,0 +1,41 @@
+[workspace]
+resolver = "2"
+members = ["crates/app", "crates/catalog", "crates/providers", "crates/inference", "crates/storage", "crates/core", "crates/ipc", "crates/cli"]
+
+[workspace.package]
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/sh1neiNouzen86/Free-LLM"
+
+# GPUI is pre-1.0. We use the published 0.3.0 release (gpui-platform pins it
+# exactly). NOTE: gpui_platform's only default feature is `multithreaded`; the
+# Linux display backends live behind its `wayland`/`x11` features and its
+# gpui_platform_linux dep is pulled with default-features = false. Without
+# enabling them the app builds but runs headless (no window). Bump deliberately
+# after reading the upstream changelog.
+[workspace.dependencies]
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["wayland"] }
+unicode-segmentation = "1"
+
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "net", "process", "signal"] }
+tokio-util = { version = "0.7", features = ["io"] }
+futures = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "gzip"] }
+bytes = "1"
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "6"
+log = "0.4"
+env_logger = "0.11"
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+url = "2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
